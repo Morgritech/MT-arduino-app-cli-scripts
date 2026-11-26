@@ -54,6 +54,61 @@ $CmdHelp    = "-help"
 # TODO(JM): start, stop, logs, monitor, status commands are all directly passable to app-cli
 # Remove them as options and just add descriptions in the help/readme.
 
+function Setup-Device {
+  param(
+    [string]$Username,
+    [string]$Host
+  )
+
+  if (!$Username -or !$Host) {
+    Write-Host "Usage:"
+    Write-Host ".\unoq.ps1 -setup <username> <host>"
+    exit 1
+  }
+
+  if (!(Get-Command win-sshpass -ErrorAction SilentlyContinue)) {
+    winget install -e --id chuccp.win-sshpass --silent --accept-package-agreements --accept-source-agreements
+  }
+
+  New-Item "$HOME\.ssh" -ItemType Directory -Force | Out-Null
+
+  if (!(Test-Path $DefaultKey)) {
+    ssh-keygen -t ed25519 -N "" -f $DefaultKey
+  }
+
+  $securePassword = Read-Host "Password" -AsSecureString
+
+  $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
+
+  try {
+    $password = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+
+    $publicKey = (Get-Content "$DefaultKey.pub" -Raw).Trim()
+
+    win-sshpass -p $password ssh "$Username@$Host" `
+      "mkdir -p ~/.ssh &&
+        chmod 700 ~/.ssh &&
+        echo '$publicKey' >> ~/.ssh/authorized_keys &&
+        chmod 600 ~/.ssh/authorized_keys"
+
+    ssh -i $DefaultKey "$Username@$Host" "echo setup complete"
+  }
+  finally {
+    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
+  }
+
+  New-Item $ConfigDir -ItemType Directory -Force | Out-Null
+
+@"
+USERNAME=$Username
+HOST=$Host
+KEY=$DefaultKey
+"@ | Set-Content $ConfigFile
+
+  Write-Host ""
+  Write-Host "Setup complete."
+}
+
 function Load-Config {
   if (!(Test-Path $ConfigFile)) {
     Write-Host ""
@@ -117,61 +172,6 @@ function Deploy-Project {
   if (Test-Path "src\src.ino") {
     scp -i $cfg.KEY "src\src.ino" "$($cfg.USERNAME)@$($cfg.HOST):$RemoteSketch/sketch.ino"
   }
-}
-
-function Setup-Device {
-  param(
-    [string]$Username,
-    [string]$Host
-  )
-
-  if (!$Username -or !$Host) {
-    Write-Host "Usage:"
-    Write-Host ".\unoq.ps1 -setup <username> <host>"
-    exit 1
-  }
-
-  if (!(Get-Command win-sshpass -ErrorAction SilentlyContinue)) {
-    winget install -e --id chuccp.win-sshpass --silent --accept-package-agreements --accept-source-agreements
-  }
-
-  New-Item "$HOME\.ssh" -ItemType Directory -Force | Out-Null
-
-  if (!(Test-Path $DefaultKey)) {
-    ssh-keygen -t ed25519 -N "" -f $DefaultKey
-  }
-
-  $securePassword = Read-Host "Password" -AsSecureString
-
-  $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
-
-  try {
-    $password = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
-
-    $publicKey = (Get-Content "$DefaultKey.pub" -Raw).Trim()
-
-    win-sshpass -p $password ssh "$Username@$Host" `
-      "mkdir -p ~/.ssh &&
-        chmod 700 ~/.ssh &&
-        echo '$publicKey' >> ~/.ssh/authorized_keys &&
-        chmod 600 ~/.ssh/authorized_keys"
-
-    ssh -i $DefaultKey "$Username@$Host" "echo setup complete"
-  }
-  finally {
-    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
-  }
-
-  New-Item $ConfigDir -ItemType Directory -Force | Out-Null
-
-@"
-USERNAME=$Username
-HOST=$Host
-KEY=$DefaultKey
-"@ | Set-Content $ConfigFile
-
-  Write-Host ""
-  Write-Host "Setup complete."
 }
 
 function Show-Help {
