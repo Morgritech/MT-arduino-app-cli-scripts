@@ -1,9 +1,3 @@
-param(
-  [string]$Command,
-  [string]$Arg1,
-  [string]$Arg2
-)
-
 Write-Host ""
 
 # Check admin privileges.
@@ -18,30 +12,56 @@ Write-Host ""
 # Colours.
 
 $ErrorColour = [ConsoleColor]::Red
-#$SuccessColour = [ConsoleColor]::Green
+$SuccessColour = [ConsoleColor]::Green
 #$WarningColour = [ConsoleColor]::Yellow
 $SubHeadingColour = [ConsoleColor]::Blue
 #$DebugColour = [ConsoleColor]::Magenta
 $HeadingColour = [ConsoleColor]::Cyan
 
 # Directories and files.
+# Use Join-Path as it handles path separators automatically,
+# e.g., "out\arduino.cfg" (Linux) or "out/arduino.cfg" (Windows).
+# Except for host paths since that requires /.
 
 $ScriptName = Split-Path $PSCommandPath -Leaf
 
 $ProjectName = Split-Path (Get-Location) -Leaf
 
 $ConfigDir = "out"
-$ConfigFile = Join-Path $ConfigDir "unoq.cfg"
+$ConfigFile = Join-Path $ConfigDir "arduino.cfg"
 
-$DefaultKey = "$HOME\.ssh\unoq_key"
+$SshDir = Join-Path $HOME ".ssh" # C:\Users\<username>\.ssh
+$DefaultKey = Join-Path $SshDir "arduino_key"
+
+# C:\Users\<username>\AppData\Local\Microsoft\WinGet\Packages\chuccp.win-sshpass_Microsoft.Winget.Source_8wekyb3d8bbwe
+# is the last known install directory of win-sshpass.
+# This value will be updated dynamically after installation.
+$SshPassExe = Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Packages\chuccp.win-sshpass_Microsoft.Winget.Source_8wekyb3d8bbwe\win-sshpass.exe"
+
+$PythonRequirements = "requirements.txt"
+$PythonDir = "python"
+$SketchDir = "sketch"
+
+# File listing the arduino boards (in the form of FQBN). Cores will be extracted from the FQBN.
+$BoardsFile = "arduino-boards.txt"
+
+# File listing the arduino libraries (in the form of "library_name@version_number").
+$LibrariesFile = "arduino-libs.txt"
+
+$HostAppDir = "~/ArduinoApps/$ProjectName"
+$HostAppPythonDir = "$HostAppDir/python"
+$HostAppSketchDir = "$HostAppDir/sketch"
 
 # Command-line parameters.
 
 $CmdSetup   = "-setup"
-$CmdDeploy  = "-deploy"
+$InputUsername = "<username>"
+$InputHost  = "<host IP address or name>"
+$CmdBuild   = "-build"
+$CmdUpload  = "-upload"
 $CmdStart   = "-start"
-$CmdStop    = "-stop"
 $CmdRun     = "-run"
+$CmdStop    = "-stop"
 $ArgLogs    = "--logs"
 $ArgMonitor = "--monitor"
 $CmdStatus  = "-status"
@@ -51,180 +71,252 @@ $CmdClean   = "-clean"
 $CmdInvoke  = "-invoke"
 $CmdHelp    = "-help"
 
-# TODO(JM): start, stop, logs, monitor, status commands are all directly passable to app-cli
-# Remove them as options and just add descriptions in the help/readme.
-
-function Setup-Device {
+function Start-Setup {
   param(
     [string]$Username,
-    [string]$Host
+    [string]$HostId
   )
 
-  if (!$Username -or !$Host) {
-    Write-Host "Usage:"
-    Write-Host ".\unoq.ps1 -setup <username> <host>"
-    exit 1
+  if ((-not $Username) -or (-not $HostId)) {
+    Write-Host "Error: Missing mandatory inputs: $InputUsername $InputHost." -ForegroundColor $ErrorColour
+    Write-Host ""
+    Show-Help
+    return
   }
 
-  if (!(Get-Command win-sshpass -ErrorAction SilentlyContinue)) {
-    winget install -e --id chuccp.win-sshpass --silent --accept-package-agreements --accept-source-agreements
+  Write-Host "...Setting up SSH connection to the Arduino..." -ForegroundColor $HeadingColour
+  Write-Host ""
+
+  Write-Host "...Installing SSHPass..."
+  Write-Host ""
+
+  winget install --accept-package-agreements --accept-source-agreements -e --id chuccp.win-sshpass #--silent
+  Write-Host ""
+
+  $SshPassExe = Get-ChildItem `
+    "$env:LOCALAPPDATA\Microsoft\WinGet\Packages" `
+    -Recurse `
+    -Filter "win-sshpass.exe" `
+    -ErrorAction SilentlyContinue |
+    Select-Object -First 1 -ExpandProperty FullName
+
+  if (-not $SshPassExe) {
+    Write-Host "win-sshpass.exe not found." -ForegroundColor $ErrorColour
+    Write-Host ""
+    return
+  }    
+
+  if (-not (Test-Path $DefaultKey)) {
+    New-Item $SshDir -ItemType Directory -Force | Out-Null
+    
+    Write-Host "...Generating SSH key '$DefaultKey'..."
+    Write-Host ""
+
+    #& ssh-keygen -t ed25519 -N "" -f $DefaultKey
+    cmd /c "ssh-keygen -t ed25519 -N """" -f ""$DefaultKey"""
+    Write-Host ""
   }
 
-  New-Item "$HOME\.ssh" -ItemType Directory -Force | Out-Null
+  $SecurePassword = Read-Host "Password" -AsSecureString
+  Write-Host ""
 
-  if (!(Test-Path $DefaultKey)) {
-    ssh-keygen -t ed25519 -N "" -f $DefaultKey
-  }
+  $Ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($SecurePassword)
 
-  $securePassword = Read-Host "Password" -AsSecureString
-
-  $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
+  Write-Host "...Copying SSH key to the host..."
+  Write-Host ""
 
   try {
-    $password = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+    $Password = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($Ptr)
 
-    $publicKey = (Get-Content "$DefaultKey.pub" -Raw).Trim()
+    $PublicKey = (Get-Content "$DefaultKey.pub" -Raw).Trim()
 
-    win-sshpass -p $password ssh "$Username@$Host" `
-      "mkdir -p ~/.ssh &&
-        chmod 700 ~/.ssh &&
-        echo '$publicKey' >> ~/.ssh/authorized_keys &&
-        chmod 600 ~/.ssh/authorized_keys"
+    & $SshPassExe -p $Password ssh "$Username@$HostId" `
+      "mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo '$PublicKey' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
 
-    ssh -i $DefaultKey "$Username@$Host" "echo setup complete"
+    ssh -i $DefaultKey "$Username@$HostId" true
+
+    if ($LASTEXITCODE -ne 0) {
+      throw "SSH key authentication failed."
+    }
+
+    New-Item $ConfigDir -ItemType Directory -Force | Out-Null
+
+    Set-Content $ConfigFile @"
+USERNAME=$Username
+HOST=$HostId
+KEY=$DefaultKey
+"@
+
+    Write-Host "Setup successful." -ForegroundColor $SuccessColour
+    Write-Host ""
+  }
+  catch {
+    Write-Host $_ -ForegroundColor $ErrorColour
+    Write-Host ""
   }
   finally {
-    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
+    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($Ptr)
   }
-
-  New-Item $ConfigDir -ItemType Directory -Force | Out-Null
-
-@"
-USERNAME=$Username
-HOST=$Host
-KEY=$DefaultKey
-"@ | Set-Content $ConfigFile
-
-  Write-Host ""
-  Write-Host "Setup complete."
 }
 
-function Load-Config {
-  if (!(Test-Path $ConfigFile)) {
+function Get-Config {
+  if (-not (Test-Path $ConfigFile)) {
+    Write-Host "Error: Setup has not been run." -ForegroundColor $ErrorColour
     Write-Host ""
-    Write-Host "ERROR: Setup has not been run."
-    Write-Host ""
-    Write-Host "Run:"
-    Write-Host "    .\unoq.ps1 -setup <username> <host>"
-    exit 1
+    Show-Help
+    return
   }
 
-  $cfg = @{}
+  # Create a hashtable/dictionary to load the configuration file into.
+  $Config = @{}
 
-  foreach ($line in Get-Content $ConfigFile) {
-    if ($line -match '^(.*?)=(.*)$') {
-      $cfg[$matches[1]] = $matches[2]
+  # Get the key ($matches[1]) - value ($matches[2]) pair from each line into the hashtable.
+  foreach ($Line in Get-Content $ConfigFile) {
+    if ($Line -match '^(.*?)=(.*)$') {
+      $Config[$matches[1]] = $matches[2]
     }
   }
 
-  return $cfg
+  return $Config
 }
 
-function Invoke-UnoQ {
-  param([string]$RemoteCommand)
+function Invoke-AppCli {
+  param([string]$HostCommand)
 
-  $cfg = Load-Config
+  $Config = Get-Config
 
-  ssh -i $cfg.KEY "$($cfg.USERNAME)@$($cfg.HOST)" $RemoteCommand
+  ssh -i $Config.KEY "$($Config.USERNAME)@$($Config.HOST)" $HostCommand
 }
 
-function Stop-App {
-  try {
-    Invoke-UnoQ "arduino-app-cli app stop ~/ArduinoApps/$ProjectName"
-  }
-  catch {}
+function Send-Project {
+  $Config = Get-Config
+
+  ssh -i $Config.KEY "$($Config.USERNAME)@$($Config.HOST)" `
+    "arduino-app-cli app destroy $HostAppDir &&
+    rm -rf $HostAppDir &&
+    arduino-app-cli app new $ProjectName"
+
+  # Create array of Python files to be sent.
+  $PythonFiles = @(Join-Path $PythonDir "*")
+
+  if (Test-Path $PythonRequirements) { $PythonFiles += $PythonRequirements }
+
+  scp -r -i $Config.KEY $PythonFiles `
+    "$($Config.USERNAME)@$($Config.HOST):$HostAppPythonDir"
+
+  $SketchFiles = Join-Path $SketchDir "*"
+
+  scp -r -i $Config.KEY $SketchFiles `
+    "$($Config.USERNAME)@$($Config.HOST):$HostAppSketchDir"
+
+  if (-not (Test-Path $LibrariesFile)) { return }
+
+  # Get all lines except blank lines.
+  $Libraries = Get-Content $LibrariesFile | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+
+  # Add single quotes to each line. 
+  $LibArgs = $Libraries | ForEach-Object { "'$_'" }
+
+  ssh -i $Config.KEY "$($Config.USERNAME)@$($Config.HOST)" `
+    "arduino-cli profile lib add $($LibArgs -join ' ') --sketch-path $HostAppSketchDir"
 }
 
 function Start-App {
-  Stop-App
-  Invoke-UnoQ "arduino-app-cli app start ~/ArduinoApps/$ProjectName"
+  Invoke-AppCli "arduino-app-cli app restart $HostAppDir"
 }
 
-function Deploy-Project {
-  $cfg = Load-Config
+function Start-Run {
+  param(
+    [switch]$ShowLog,
+    [switch]$ShowMonitor
+  )
 
-  $RemoteSketch = "~/ArduinoApps/$ProjectName/sketch"
+  Send-Project
+  Start-App
 
-  ssh -i $cfg.KEY "$($cfg.USERNAME)@$($cfg.HOST)" "rm -rf $RemoteSketch && mkdir -p $RemoteSketch"
-
-  Get-ChildItem src -Recurse -File |
-  Where-Object { $_.Name -ne "src.ino" } |
-  ForEach-Object {
-
-    $relative = $_.FullName.Substring((Resolve-Path "src").Path.Length + 1)
-    $remotePath = "$RemoteSketch/$relative".Replace("\","/")
-
-    ssh -i $cfg.KEY "$($cfg.USERNAME)@$($cfg.HOST)" "mkdir -p `"$(dirname '$remotePath')`""
-
-    scp -i $cfg.KEY $_.FullName "$($cfg.USERNAME)@$($cfg.HOST):$remotePath"
+  if ($ShowLog) {
+    Show-Logs
   }
+  elseif ($ShowMonitor) {
+    Show-Monitor
+  } 
+}
 
-  if (Test-Path "src\src.ino") {
-    scp -i $cfg.KEY "src\src.ino" "$($cfg.USERNAME)@$($cfg.HOST):$RemoteSketch/sketch.ino"
-  }
+function Stop-App {
+  Invoke-AppCli "arduino-app-cli app stop $HostAppDir"
+}
+
+function Show-Status {
+  #Invoke-AppCli "arduino-app-cli app list"
+  #Invoke-AppCli "arduino-app-cli app ps"
+  Invoke-AppCli "arduino-app-cli app details $HostAppDir"
+}
+
+function Show-Logs {
+  Invoke-AppCli "arduino-app-cli app logs $HostAppDir"
+}
+
+function Show-Monitor {
+  Invoke-AppCli "arduino-app-cli app monitor $HostAppDir"
 }
 
 function Show-Help {
   Write-Host "...Help..." -ForegroundColor $HeadingColour
   Write-Host ""
   Write-Host "Available commands are:" -ForegroundColor $SubHeadingColour
-  Write-Host "$CmdSetup  TBD."
-  Write-Host "$CmdDeploy TBD." 
-  Write-Host "$CmdRun    TBD. Add optional flag $ArgLogs or $ArgMonitor."
-  Write-Host "$CmdClean  TBD."
-  Write-Host "$CmdInvoke TBD. Add optional arduino-app-cli flags if desired (e.g., TBD)."
-  Write-Host "$CmdHelp   Show available commands."
+@"
+$CmdSetup  TBD. Add mandatory inputs: $InputUsername $InputHost.
+$CmdUpload TBD.
+$CmdRun    TBD. Add optional flag $ArgLogs or $ArgMonitor.
+$CmdClean  TBD.
+$CmdInvoke TBD. Add optional arduino-app-cli flags if desired (e.g., TBD).
+$CmdHelp   Show available commands.
+"@ | Write-Host
   Write-Host ""
   Write-Host "Usage:" -ForegroundColor $SubHeadingColour
-  Write-Host "$ScriptName <command>"
-  Write-Host "$ScriptName $CmdSetup"
-  Write-Host "$ScriptName $CmdDeploy"
-  Write-Host "$ScriptName $CmdRun [optional arduino-app-cli compile flags]"
-  Write-Host "$ScriptName $CmdClean"
-  Write-Host "$ScriptName $CmdInvoke"
-  Write-Host "$ScriptName $CmdHelp"
+@"
+$ScriptName <command>
+$ScriptName $CmdSetup $InputUsername $InputHost
+$ScriptName $CmdUpload
+$ScriptName $CmdRun [optional arduino-app-cli compile flags]
+$ScriptName $CmdClean
+$ScriptName $CmdInvoke
+$ScriptName $CmdHelp
+"@ | Write-Host
   Write-Host ""
   Write-Host "Examples:" -ForegroundColor $SubHeadingColour
-  Write-Host "$ScriptName $CmdRun $ArgLogs"
-  Write-Host "$ScriptName $CmdRun $ArgMonitor"
-  Write-Host "$ScriptName $CmdInvoke app start"
-  Write-Host "$ScriptName $CmdInvoke app stop"
-  Write-Host "$ScriptName $CmdInvoke app restart"
-  Write-Host "$ScriptName $CmdInvoke app ps"
+@"
+$ScriptName $CmdRun $ArgLogs
+$ScriptName $CmdRun $ArgMonitor
+$ScriptName $CmdInvoke app start
+$ScriptName $CmdInvoke app stop
+$ScriptName $CmdInvoke app restart
+$ScriptName $CmdInvoke app ps
+"@ | Write-Host
   Write-Host ""
 }
 
-switch ($Command) {
-  $CmdSetup  { Setup-Device $Arg1 $Arg2 }
-  $CmdDeploy { Deploy-Project }
-  "-start"   { Start-App }
-  "-stop"    { Stop-App }
+switch ($args[0]) {
+  $CmdSetup  { Start-Setup $args[1] $args[2] }
+  $CmdUpload { Send-Project }
+  $CmdStart   { Start-App }
   $CmdRun    {
-    Deploy-Project
-    Start-App
-
-    if ($Arg1 -eq "--logs") {
-      Invoke-UnoQ "arduino-app-cli app logs ~/ArduinoApps/$ProjectName"
+    if ($args.Count -gt 1) {
+      if ($args[1] -eq $ArgLogs) {
+        Start-Run -ShowLog true
+      }
+      elseif ($args[1] -eq $ArgMonitor) {
+        Start-Run -ShowMonitor true
+      }
     }
-
-    if ($Arg1 -eq "--monitor") {
-      Invoke-UnoQ "arduino-app-cli monitor ~/ArduinoApps/$ProjectName"
+    else {
+      Start-Run
     }
   }
-
-  "-status"  { Invoke-UnoQ "arduino-app-cli app list" }
-  "-logs"    { Invoke-UnoQ "arduino-app-cli app logs ~/ArduinoApps/$ProjectName" }
-  "-monitor" { Invoke-UnoQ "arduino-app-cli monitor ~/ArduinoApps/$ProjectName" }
+  $CmdStop   { Stop-App }
+  $CmdStatus { Show-Status }
+  $CmdLogs    { Show-Logs }
+  $CmdMonitor { Show-Monitor }
   $CmdClean  {
     Remove-Item $ConfigFile -ErrorAction SilentlyContinue
 
@@ -234,9 +326,9 @@ switch ($Command) {
       Remove-Item "$DefaultKey*" -Force -ErrorAction SilentlyContinue
     }
   }
-
-  $CmdHelp { Show-Help }
-  default  {
+  $CmdInvoke { Invoke-AppCli -HostCommand $args[1..($args.Count - 1)] }
+  $CmdHelp   { Show-Help }
+  default    {
     Write-Host "Error: Invalid command." -ForegroundColor $ErrorColour
     Write-Host ""
     Show-Help
