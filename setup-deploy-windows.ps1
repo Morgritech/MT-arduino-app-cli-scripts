@@ -12,6 +12,12 @@ if (-not $Principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 }
 #>
 
+# Check the script is being run from the project root directory (contains the python folder).
+if (-not (Test-Path "python")) {
+  Write-Error "This script must be run from the project root directory."
+  exit 1
+}
+
 # Colours.
 
 $ErrorColour = [ConsoleColor]::Red
@@ -53,7 +59,7 @@ $LibrariesFile = "arduino-libs.txt"
 
 # /home/arduino/... is the default home directory on the Arduino host.
 # This value will be updated dynamically based on the config file created during setup.
-$HostAppDir = "/home/arduino/ArduinoApps/$ProjectName"
+$HostAppDir = "/home/arduino/ArduinoApps/$($ProjectName.ToLower())"
 $HostAppPythonDir = "$HostAppDir/$PythonDir"
 $HostAppSketchDir = "$HostAppDir/$SketchDir"
 
@@ -195,6 +201,7 @@ function Invoke-AppCli {
   $Config = Get-Config
 
   & ssh -i $Config.KEY "$($Config.USERNAME)@$($Config.HOST)" $HostCommand
+  Write-Host ""
 }
 
 function Send-Project {
@@ -206,14 +213,13 @@ function Send-Project {
   Write-Host "...Creating project directory..."
   Write-Host ""
 
-  & ssh -i $Config.KEY "$($Config.USERNAME)@$($Config.HOST)" `
-    "([[ ! -d "$HostAppDir" ]] || (arduino-app-cli app destroy "$HostAppDir" && rm -rf "$HostAppDir")) && arduino-app-cli app new "$ProjectName""
-
-  Write-Host ""
-
-  $HostAppDir = "/home/$($Config.USERNAME)/ArduinoApps/$ProjectName"
+  $HostAppDir = "/home/$($Config.USERNAME)/ArduinoApps/$($ProjectName.ToLower())"
   $HostAppPythonDir = "$HostAppDir/$PythonDir"
   $HostAppSketchDir = "$HostAppDir/$SketchDir"
+
+  & ssh -i $Config.KEY "$($Config.USERNAME)@$($Config.HOST)" `
+    "([[ ! -d "$HostAppDir" ]] || (arduino-app-cli app destroy "$HostAppDir" && rm -rf "$HostAppDir")) && arduino-app-cli app new "$ProjectName""
+  Write-Host ""
 
   Write-Host "...Copying Python files..."
   Write-Host ""
@@ -224,6 +230,7 @@ function Send-Project {
   if (Test-Path $PythonRequirements -PathType Leaf) { $PythonFiles += $PythonRequirements }
 
   & scp -r -i $Config.KEY $PythonFiles "$($Config.USERNAME)@$($Config.HOST):$HostAppPythonDir"
+  Write-Host ""
 
   Write-Host "...Copying Sketch files..."
   Write-Host ""
@@ -231,6 +238,7 @@ function Send-Project {
   $SketchFiles = Join-Path $SketchDir "*"
 
   & scp -r -i $Config.KEY $SketchFiles "$($Config.USERNAME)@$($Config.HOST):$HostAppSketchDir"
+  Write-Host ""
 
   if (-not (Test-Path $LibrariesFile -PathType Leaf)) { return }
 
@@ -242,6 +250,7 @@ function Send-Project {
 
   & ssh -i $Config.KEY "$($Config.USERNAME)@$($Config.HOST)" `
     "arduino-cli profile lib add $($LibArgs -join ' ') --sketch-path $HostAppSketchDir"
+  Write-Host ""
 }
 
 function Start-App {
