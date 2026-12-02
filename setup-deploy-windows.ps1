@@ -1,13 +1,16 @@
 Write-Host ""
 
 # Check admin privileges.
-#$Identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-#$Principal = [Security.Principal.WindowsPrincipal]::new($Identity)
-#if (-not $Principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))
-#{
-#  Write-Host "Please run as administrator."
-#  exit 1
-#}
+<#
+$Identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$Principal = [Security.Principal.WindowsPrincipal]::new($Identity)
+if (-not $Principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))
+{
+  Write-Error "Please run as administrator."
+  Write-Host ""
+  exit 1
+}
+#>
 
 # Colours.
 
@@ -48,9 +51,11 @@ $BoardsFile = "arduino-boards.txt"
 # File listing the arduino libraries (in the form of "library_name@version_number").
 $LibrariesFile = "arduino-libs.txt"
 
-$HostAppDir = "~/ArduinoApps/$ProjectName"
-$HostAppPythonDir = "$HostAppDir/python"
-$HostAppSketchDir = "$HostAppDir/sketch"
+# home/arduino/... is the default home directory on the Arduino host.
+# This value will be updated dynamically based on the config file created during setup.
+$HostAppDir = "home/arduino/ArduinoApps/$ProjectName"
+$HostAppPythonDir = "$HostAppDir/$PythonDir"
+$HostAppSketchDir = "$HostAppDir/$SketchDir"
 
 # Command-line parameters.
 
@@ -71,6 +76,8 @@ $CmdClean   = "-clean"
 $CmdInvoke  = "-invoke"
 $CmdHelp    = "-help"
 
+# Functions.
+
 function Start-Setup {
   param(
     [string]$Username,
@@ -81,7 +88,7 @@ function Start-Setup {
     Write-Host "Error: Missing mandatory inputs: $InputUsername $InputHost." -ForegroundColor $ErrorColour
     Write-Host ""
     Show-Help
-    return
+    exit 1
   }
 
   Write-Host "...Setting up SSH connection to the Arduino..." -ForegroundColor $HeadingColour
@@ -90,9 +97,10 @@ function Start-Setup {
   Write-Host "...Installing SSHPass..."
   Write-Host ""
 
-  winget install --accept-package-agreements --accept-source-agreements -e --id chuccp.win-sshpass #--silent
+  winget install --accept-package-agreements --accept-source-agreements -e --id chuccp.win-sshpass
   Write-Host ""
 
+  # Dynamically obtain the win-sshpass path. Adjust search path if needed.
   $SshPassExe = Get-ChildItem `
     "$env:LOCALAPPDATA\Microsoft\WinGet\Packages" `
     -Recurse `
@@ -101,12 +109,12 @@ function Start-Setup {
     Select-Object -First 1 -ExpandProperty FullName
 
   if (-not $SshPassExe) {
-    Write-Host "win-sshpass.exe not found." -ForegroundColor $ErrorColour
+    Write-Host "Error: win-sshpass.exe not found." -ForegroundColor $ErrorColour
     Write-Host ""
-    return
-  }    
+    exit 1
+  }
 
-  if (-not (Test-Path $DefaultKey)) {
+  if (-not (Test-Path $DefaultKey -PathType Leaf)) {
     New-Item $SshDir -ItemType Directory -Force | Out-Null
     
     Write-Host "...Generating SSH key '$DefaultKey'..."
@@ -133,10 +141,10 @@ function Start-Setup {
     & $SshPassExe -p $Password ssh "$Username@$HostId" `
       "mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo '$PublicKey' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
 
-    ssh -i $DefaultKey "$Username@$HostId" true
+    & ssh -i $DefaultKey "$Username@$HostId" true
 
     if ($LASTEXITCODE -ne 0) {
-      throw "SSH key authentication failed."
+      throw "Error: SSH key authentication failed."
     }
 
     New-Item $ConfigDir -ItemType Directory -Force | Out-Null
@@ -153,6 +161,7 @@ KEY=$DefaultKey
   catch {
     Write-Host $_ -ForegroundColor $ErrorColour
     Write-Host ""
+    exit 1
   }
   finally {
     [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($Ptr)
@@ -160,11 +169,11 @@ KEY=$DefaultKey
 }
 
 function Get-Config {
-  if (-not (Test-Path $ConfigFile)) {
+  if (-not (Test-Path $ConfigFile -PathType Leaf)) {
     Write-Host "Error: Setup has not been run." -ForegroundColor $ErrorColour
     Write-Host ""
     Show-Help
-    return
+    exit 1
   }
 
   # Create a hashtable/dictionary to load the configuration file into.
@@ -185,31 +194,45 @@ function Invoke-AppCli {
 
   $Config = Get-Config
 
-  ssh -i $Config.KEY "$($Config.USERNAME)@$($Config.HOST)" $HostCommand
+  & ssh -i $Config.KEY "$($Config.USERNAME)@$($Config.HOST)" $HostCommand
 }
 
 function Send-Project {
   $Config = Get-Config
 
-  ssh -i $Config.KEY "$($Config.USERNAME)@$($Config.HOST)" `
-    "arduino-app-cli app destroy $HostAppDir &&
-    rm -rf $HostAppDir &&
-    arduino-app-cli app new $ProjectName"
+  Write-Host "...Uploading project to the Arduino..." -ForegroundColor $HeadingColour
+  Write-Host ""
+
+  Write-Host "...Creating project directory..."
+  Write-Host ""
+
+  & ssh -i $Config.KEY "$($Config.USERNAME)@$($Config.HOST)" `
+    "([[ ! -d "$HostAppDir" ]] || (arduino-app-cli app destroy "$HostAppDir" && rm -rf "$HostAppDir")) && arduino-app-cli app new "$ProjectName""
+
+  Write-Host ""
+
+  $HostAppDir = "home/$($Config.USERNAME)/ArduinoApps/$ProjectName"
+  $HostAppPythonDir = "$HostAppDir/$PythonDir"
+  $HostAppSketchDir = "$HostAppDir/$SketchDir"
+
+  Write-Host "...Copying Python files..."
+  Write-Host ""
 
   # Create array of Python files to be sent.
   $PythonFiles = @(Join-Path $PythonDir "*")
 
-  if (Test-Path $PythonRequirements) { $PythonFiles += $PythonRequirements }
+  if (Test-Path $PythonRequirements -PathType Leaf) { $PythonFiles += $PythonRequirements }
 
-  scp -r -i $Config.KEY $PythonFiles `
-    "$($Config.USERNAME)@$($Config.HOST):$HostAppPythonDir"
+  & scp -r -i $Config.KEY $PythonFiles "$($Config.USERNAME)@$($Config.HOST):$HostAppPythonDir"
+
+  Write-Host "...Copying Sketch files..."
+  Write-Host ""
 
   $SketchFiles = Join-Path $SketchDir "*"
 
-  scp -r -i $Config.KEY $SketchFiles `
-    "$($Config.USERNAME)@$($Config.HOST):$HostAppSketchDir"
+  & scp -r -i $Config.KEY $SketchFiles "$($Config.USERNAME)@$($Config.HOST):$HostAppSketchDir"
 
-  if (-not (Test-Path $LibrariesFile)) { return }
+  if (-not (Test-Path $LibrariesFile -PathType Leaf)) { return }
 
   # Get all lines except blank lines.
   $Libraries = Get-Content $LibrariesFile | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
@@ -217,7 +240,7 @@ function Send-Project {
   # Add single quotes to each line. 
   $LibArgs = $Libraries | ForEach-Object { "'$_'" }
 
-  ssh -i $Config.KEY "$($Config.USERNAME)@$($Config.HOST)" `
+  & ssh -i $Config.KEY "$($Config.USERNAME)@$($Config.HOST)" `
     "arduino-cli profile lib add $($LibArgs -join ' ') --sketch-path $HostAppSketchDir"
 }
 
@@ -265,7 +288,7 @@ function Show-Help {
   Write-Host ""
   Write-Host "Available commands are:" -ForegroundColor $SubHeadingColour
 @"
-$CmdSetup  TBD. Add mandatory inputs: $InputUsername $InputHost.
+$CmdSetup  Setup SSH connection to the Arduino using an SSH key. Add mandatory inputs: $InputUsername $InputHost.
 $CmdUpload TBD.
 $CmdRun    TBD. Add optional flag $ArgLogs or $ArgMonitor.
 $CmdClean  TBD.
@@ -295,6 +318,8 @@ $ScriptName $CmdInvoke app ps
 "@ | Write-Host
   Write-Host ""
 }
+
+# Script.
 
 switch ($args[0]) {
   $CmdSetup  { Start-Setup $args[1] $args[2] }
@@ -332,6 +357,7 @@ switch ($args[0]) {
     Write-Host "Error: Invalid command." -ForegroundColor $ErrorColour
     Write-Host ""
     Show-Help
+    exit 1
   }
 }
 
