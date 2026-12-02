@@ -51,9 +51,9 @@ $BoardsFile = "arduino-boards.txt"
 # File listing the arduino libraries (in the form of "library_name@version_number").
 $LibrariesFile = "arduino-libs.txt"
 
-# home/arduino/... is the default home directory on the Arduino host.
+# /home/arduino/... is the default home directory on the Arduino host.
 # This value will be updated dynamically based on the config file created during setup.
-$HostAppDir = "home/arduino/ArduinoApps/$ProjectName"
+$HostAppDir = "/home/arduino/ArduinoApps/$ProjectName"
 $HostAppPythonDir = "$HostAppDir/$PythonDir"
 $HostAppSketchDir = "$HostAppDir/$SketchDir"
 
@@ -211,7 +211,7 @@ function Send-Project {
 
   Write-Host ""
 
-  $HostAppDir = "home/$($Config.USERNAME)/ArduinoApps/$ProjectName"
+  $HostAppDir = "/home/$($Config.USERNAME)/ArduinoApps/$ProjectName"
   $HostAppPythonDir = "$HostAppDir/$PythonDir"
   $HostAppSketchDir = "$HostAppDir/$SketchDir"
 
