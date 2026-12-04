@@ -42,14 +42,10 @@ $ConfigFile = Join-Path $ConfigDir "arduino.cfg"
 $SshDir = Join-Path $HOME ".ssh" # C:\Users\<username>\.ssh
 $DefaultKey = Join-Path $SshDir "arduino_key"
 
-# C:\Users\<username>\AppData\Local\Microsoft\WinGet\Packages\chuccp.win-sshpass_Microsoft.Winget.Source_8wekyb3d8bbwe
-# is the last known install directory of win-sshpass.
-# This value will be updated dynamically after installation.
-$SshPassExe = Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Packages\chuccp.win-sshpass_Microsoft.Winget.Source_8wekyb3d8bbwe\win-sshpass.exe"
-
 $PythonRequirements = "requirements.txt"
 $PythonDir = "python"
 $SketchDir = "sketch"
+$BuildDir = "build"
 
 # File listing the arduino boards (in the form of FQBN). Cores will be extracted from the FQBN.
 $BoardsFile = "arduino-boards.txt"
@@ -57,29 +53,28 @@ $BoardsFile = "arduino-boards.txt"
 # File listing the arduino libraries (in the form of "library_name@version_number").
 $LibrariesFile = "arduino-libs.txt"
 
-# /home/arduino/... is the default home directory on the Arduino host.
+# /home/arduino is the default home directory on the Arduino host.
 # This value will be updated dynamically based on the config file created during setup.
-$HostAppDir = "/home/arduino/ArduinoApps/$($ProjectName.ToLower())"
-$HostAppPythonDir = "$HostAppDir/$PythonDir"
-$HostAppSketchDir = "$HostAppDir/$SketchDir"
+$script:HostAppDir = "/home/arduino/ArduinoApps"
+$script:HostProjectDir = "$HostAppDir/$($ProjectName.ToLower())"
+$script:HostProjectPythonDir = "$HostProjectDir/$PythonDir"
+$script:HostProjectSketchDir = "$HostProjectDir/$SketchDir"
 
 # Command-line parameters.
 
 $CmdSetup   = "-setup"
 $InputUsername = "<username>"
 $InputHost  = "<host IP address or name>"
-$CmdBuild   = "-build"
-$CmdUpload  = "-upload"
-$CmdStart   = "-start"
+$CmdBuild  = "-build"
 $CmdRun     = "-run"
-$CmdStop    = "-stop"
 $ArgLogs    = "--logs"
 $ArgMonitor = "--monitor"
+$CmdStop    = "-stop"
 $CmdStatus  = "-status"
 $CmdLogs    = "-logs"
 $CmdMonitor = "-monitor"
 $CmdClean   = "-clean"
-$CmdInvoke  = "-invoke"
+$CmdCli  = "-cli"
 $CmdHelp    = "-help"
 
 # Functions.
@@ -105,6 +100,10 @@ function Start-Setup {
 
   winget install --accept-package-agreements --accept-source-agreements -e --id chuccp.win-sshpass
   Write-Host ""
+
+  # C:\Users\<username>\AppData\Local\Microsoft\WinGet\Packages\chuccp.win-sshpass_Microsoft.Winget.Source_8wekyb3d8bbwe
+  # is the last known install directory of win-sshpass.
+  # $SshPassExe = Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Packages\chuccp.win-sshpass_Microsoft.Winget.Source_8wekyb3d8bbwe\win-sshpass.exe"
 
   # Dynamically obtain the win-sshpass path. Adjust search path if needed.
   $SshPassExe = Get-ChildItem `
@@ -195,17 +194,31 @@ function Get-Config {
   return $Config
 }
 
+function Update-HostAppDirs {
+  $Config = Get-Config
+  
+  $script:HostAppDir = "/home/$($Config.USERNAME)/ArduinoApps"
+  $script:HostProjectDir = "$HostAppDir/$($ProjectName.ToLower())"
+  $script:HostProjectPythonDir = "$HostProjectDir/$PythonDir"
+  $script:HostProjectSketchDir = "$HostProjectDir/$SketchDir"
+}
+
 function Invoke-AppCli {
   param([string]$HostCommand)
 
   $Config = Get-Config
 
-  & ssh -i $Config.KEY "$($Config.USERNAME)@$($Config.HOST)" $HostCommand
-  Write-Host ""
+  & ssh -i $Config.KEY "$($Config.USERNAME)@$($Config.HOST)" "arduino-app-cli $HostCommand"
 }
 
 function Send-Project {
+  param(
+    [switch]$UploadOnly,
+    [string]$ReleaseLabel
+  )
+
   $Config = Get-Config
+  Update-HostAppDirs
 
   Write-Host "...Uploading project to the Arduino..." -ForegroundColor $HeadingColour
   Write-Host ""
@@ -213,12 +226,8 @@ function Send-Project {
   Write-Host "...Creating project directory..."
   Write-Host ""
 
-  $HostAppDir = "/home/$($Config.USERNAME)/ArduinoApps/$($ProjectName.ToLower())"
-  $HostAppPythonDir = "$HostAppDir/$PythonDir"
-  $HostAppSketchDir = "$HostAppDir/$SketchDir"
-
   & ssh -i $Config.KEY "$($Config.USERNAME)@$($Config.HOST)" `
-    "([[ ! -d "$HostAppDir" ]] || (arduino-app-cli app destroy "$HostAppDir" && rm -rf "$HostAppDir")) && arduino-app-cli app new "$ProjectName""
+    "([[ ! -d "$HostProjectDir" ]] || (arduino-app-cli app destroy "$HostProjectDir" && rm -rf "$HostProjectDir")) && arduino-app-cli app new "$ProjectName""
   Write-Host ""
 
   Write-Host "...Copying Python files..."
@@ -229,7 +238,7 @@ function Send-Project {
 
   if (Test-Path $PythonRequirements -PathType Leaf) { $PythonFiles += $PythonRequirements }
 
-  & scp -r -i $Config.KEY $PythonFiles "$($Config.USERNAME)@$($Config.HOST):$HostAppPythonDir"
+  & scp -r -i $Config.KEY $PythonFiles "$($Config.USERNAME)@$($Config.HOST):$HostProjectPythonDir"
   Write-Host ""
 
   Write-Host "...Copying Sketch files..."
@@ -237,7 +246,7 @@ function Send-Project {
 
   $SketchFiles = Join-Path $SketchDir "*"
 
-  & scp -r -i $Config.KEY $SketchFiles "$($Config.USERNAME)@$($Config.HOST):$HostAppSketchDir"
+  & scp -r -i $Config.KEY $SketchFiles "$($Config.USERNAME)@$($Config.HOST):$HostProjectSketchDir"
   Write-Host ""
 
   if (-not (Test-Path $LibrariesFile -PathType Leaf)) { return }
@@ -249,12 +258,45 @@ function Send-Project {
   $LibArgs = $Libraries | ForEach-Object { "'$_'" }
 
   & ssh -i $Config.KEY "$($Config.USERNAME)@$($Config.HOST)" `
-    "arduino-cli profile lib add $($LibArgs -join ' ') --sketch-path $HostAppSketchDir"
+    "arduino-cli profile lib add $($LibArgs -join ' ') --sketch-path $HostProjectSketchDir"
+  Write-Host ""
+
+  if ($UploadOnly) { return }
+
+  Write-Host "...Building project..."
+  Write-Host ""
+
+  $BuildArgs = "app build $HostProjectDir --overwrite --output $HostAppDir"
+  $HostProjectBuildArchive = ""
+
+  if ($ReleaseLabel) {
+    $BuildArgs += " --release-label $ReleaseLabel"
+    $SanitisedLabel = $ReleaseLabel.Replace('.', '-')
+    $HostProjectBuildArchive = "$HostProjectDir-$SanitisedLabel-unoq.ard"
+  }
+  else {
+    $HostProjectBuildArchive = "$HostProjectDir-unoq.ard"
+  }
+  
+  Invoke-AppCli $BuildArgs
+
+  Write-Host ""
+
+  Write-Host "...Exporting Build archive..."
+  Write-Host ""
+
+  if (-not (Test-Path $BuildDir -PathType Container)) {
+    New-Item -ItemType Directory -Path $BuildDir | Out-Null
+  }
+
+  & scp -i $Config.KEY "$($Config.USERNAME)@$($Config.HOST):$HostProjectBuildArchive" $BuildDir
   Write-Host ""
 }
 
 function Start-App {
-  Invoke-AppCli "arduino-app-cli app restart $HostAppDir"
+  Update-HostAppDirs
+  Invoke-AppCli "app restart $HostProjectDir"
+  Write-Host ""
 }
 
 function Start-Run {
@@ -263,7 +305,7 @@ function Start-Run {
     [switch]$ShowMonitor
   )
 
-  Send-Project
+  Send-Project -UploadOnly true
   Start-App
 
   if ($ShowLog) {
@@ -275,21 +317,29 @@ function Start-Run {
 }
 
 function Stop-App {
-  Invoke-AppCli "arduino-app-cli app stop $HostAppDir"
+  Update-HostAppDirs
+  Invoke-AppCli "app stop $HostProjectDir"
+  Write-Host ""
 }
 
 function Show-Status {
-  #Invoke-AppCli "arduino-app-cli app list"
-  #Invoke-AppCli "arduino-app-cli app ps"
-  Invoke-AppCli "arduino-app-cli app details $HostAppDir"
+  Update-HostAppDirs
+  #Invoke-AppCli "app list"
+  #Invoke-AppCli "app ps"
+  Invoke-AppCli "app details $HostProjectDir"
+  Write-Host ""
 }
 
 function Show-Logs {
-  Invoke-AppCli "arduino-app-cli app logs $HostAppDir"
+  Update-HostAppDirs
+  Invoke-AppCli "app logs --follow $HostProjectDir"
+  Write-Host ""
 }
 
 function Show-Monitor {
-  Invoke-AppCli "arduino-app-cli app monitor $HostAppDir"
+  Update-HostAppDirs
+  Invoke-AppCli "monitor"
+  Write-Host ""
 }
 
 function Show-Help {
@@ -297,33 +347,44 @@ function Show-Help {
   Write-Host ""
   Write-Host "Available commands are:" -ForegroundColor $SubHeadingColour
 @"
-$CmdSetup  Setup SSH connection to the Arduino using an SSH key. Add mandatory inputs: $InputUsername $InputHost.
-$CmdUpload TBD.
-$CmdRun    TBD. Add optional flag $ArgLogs or $ArgMonitor.
-$CmdClean  TBD.
-$CmdInvoke TBD. Add optional arduino-app-cli flags if desired (e.g., TBD).
-$CmdHelp   Show available commands.
+$CmdSetup   Setup SSH connection to the Arduino using an SSH key. Add mandatory inputs: $InputUsername $InputHost.
+$CmdBuild   Upload and build the project on the Arduino. Add optional release label input, e.g., v1.0.0. The build is exported to this projects build folder.
+$CmdRun     Upload, build, and run the project on the Arduino. Add optional flag $ArgLogs or $ArgMonitor to view the python or arduino logs respectively.
+$CmdStop    Stop the project on the Arduino.
+$CmdStatus  Show the status of the project on the Arduino.
+$CmdLogs    Show the python logs of the running application on the Arduino.
+$CmdMonitor Show the sketch/serial logs of the running application on the Arduino.
+$CmdClean   TBD.
+$CmdCli     Invoke arduino-app-cli on the Arduino. Add arduino-app-cli flags (e.g., to perform a system update, etc.).
+$CmdHelp    Show available commands.
 "@ | Write-Host
   Write-Host ""
   Write-Host "Usage:" -ForegroundColor $SubHeadingColour
 @"
 $ScriptName <command>
 $ScriptName $CmdSetup $InputUsername $InputHost
-$ScriptName $CmdUpload
-$ScriptName $CmdRun [optional arduino-app-cli compile flags]
+$ScriptName $CmdBuild [optional release label]
+$ScriptName $CmdRun [optional flag: $ArgLogs or $ArgMonitor]
+$ScriptName $CmdStop
+$ScriptName $CmdStatus
+$ScriptName $CmdLogs
+$ScriptName $CmdMonitor
 $ScriptName $CmdClean
-$ScriptName $CmdInvoke
+$ScriptName $CmdCli [optional arduino-app-cli flags]
 $ScriptName $CmdHelp
 "@ | Write-Host
   Write-Host ""
   Write-Host "Examples:" -ForegroundColor $SubHeadingColour
 @"
+$ScriptName $CmdSetup arduino 192.168.0.1
+$ScriptName $CmdBuild
+$ScriptName $CmdBuild v1.0.0-rc1
+$ScriptName $CmdRun
 $ScriptName $CmdRun $ArgLogs
 $ScriptName $CmdRun $ArgMonitor
-$ScriptName $CmdInvoke app start
-$ScriptName $CmdInvoke app stop
-$ScriptName $CmdInvoke app restart
-$ScriptName $CmdInvoke app ps
+$ScriptName $CmdCli app list
+$ScriptName $CmdCli app ps
+$ScriptName $CmdCli system update
 "@ | Write-Host
   Write-Host ""
 }
@@ -332,8 +393,16 @@ $ScriptName $CmdInvoke app ps
 
 switch ($args[0]) {
   $CmdSetup  { Start-Setup $args[1] $args[2] }
-  $CmdUpload { Send-Project }
-  $CmdStart   { Start-App }
+  $CmdBuild  {
+    if ($args.Count -gt 1) {
+      $Label = $args[1]
+    }
+    else {
+      $Label = $null
+    }
+
+    Send-Project -ReleaseLabel $Label
+  }
   $CmdRun    {
     if ($args.Count -gt 1) {
       if ($args[1] -eq $ArgLogs) {
@@ -347,11 +416,11 @@ switch ($args[0]) {
       Start-Run
     }
   }
-  $CmdStop   { Stop-App }
-  $CmdStatus { Show-Status }
+  $CmdStop    { Stop-App }
+  $CmdStatus  { Show-Status }
   $CmdLogs    { Show-Logs }
   $CmdMonitor { Show-Monitor }
-  $CmdClean  {
+  $CmdClean   {
     Remove-Item $ConfigFile -ErrorAction SilentlyContinue
 
     $answer = Read-Host "Delete SSH key pair (y/n)"
@@ -360,7 +429,7 @@ switch ($args[0]) {
       Remove-Item "$DefaultKey*" -Force -ErrorAction SilentlyContinue
     }
   }
-  $CmdInvoke { Invoke-AppCli -HostCommand $args[1..($args.Count - 1)] }
+  $CmdCli    { Invoke-AppCli -HostCommand $args[1..($args.Count - 1)] }
   $CmdHelp   { Show-Help }
   default    {
     Write-Host "Error: Invalid command." -ForegroundColor $ErrorColour
