@@ -430,9 +430,9 @@ switch ($args[0]) {
   $CmdLogs    { Show-Logs }
   $CmdMonitor { Show-Monitor }
   $CmdClear   { Clear-Setup }
-  $CmdCli    { Invoke-AppCli -HostCommand $args[1..($args.Count - 1)] }
-  $CmdHelp   { Show-Help }
-  default    {
+  $CmdCli     { Invoke-AppCli -HostCommand $args[1..($args.Count - 1)] }
+  $CmdHelp    { Show-Help }
+  default     {
     Write-Host "Error: Invalid command." -ForegroundColor $ErrorColour
     Write-Host ""
     Show-Help
