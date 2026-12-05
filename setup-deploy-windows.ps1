@@ -73,7 +73,7 @@ $CmdStop    = "-stop"
 $CmdStatus  = "-status"
 $CmdLogs    = "-logs"
 $CmdMonitor = "-monitor"
-$CmdClean   = "-clean"
+$CmdClear   = "-clear"
 $CmdCli  = "-cli"
 $CmdHelp    = "-help"
 
@@ -266,16 +266,17 @@ function Send-Project {
   Write-Host "...Building project..."
   Write-Host ""
 
+  $Board = Get-Content $BoardsFile | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }  | Select-Object -First 1
   $BuildArgs = "app build $HostProjectDir --overwrite --output $HostAppDir"
   $HostProjectBuildArchive = ""
 
   if ($ReleaseLabel) {
     $BuildArgs += " --release-label $ReleaseLabel"
     $SanitisedLabel = $ReleaseLabel.Replace('.', '-')
-    $HostProjectBuildArchive = "$HostProjectDir-$SanitisedLabel-unoq.ard"
+    $HostProjectBuildArchive = "$HostProjectDir-$SanitisedLabel-$Board.ard"
   }
   else {
-    $HostProjectBuildArchive = "$HostProjectDir-unoq.ard"
+    $HostProjectBuildArchive = "$HostProjectDir-$Board.ard"
   }
   
   Invoke-AppCli $BuildArgs
@@ -342,6 +343,14 @@ function Show-Monitor {
   Write-Host ""
 }
 
+function Clear-Setup {
+  Remove-Item $ConfigFile -ErrorAction SilentlyContinue
+  $answer = Read-Host "Delete SSH key pair (y/n)"
+  if ($answer -eq "y") {
+    Remove-Item "$DefaultKey*" -Force -ErrorAction SilentlyContinue
+  }
+}
+
 function Show-Help {
   Write-Host "...Help..." -ForegroundColor $HeadingColour
   Write-Host ""
@@ -349,12 +358,12 @@ function Show-Help {
 @"
 $CmdSetup   Setup SSH connection to the Arduino using an SSH key. Add mandatory inputs: $InputUsername $InputHost.
 $CmdBuild   Upload and build the project on the Arduino. Add optional release label input, e.g., v1.0.0. The build is exported to this projects build folder.
-$CmdRun     Upload, build, and run the project on the Arduino. Add optional flag $ArgLogs or $ArgMonitor to view the python or arduino logs respectively.
+$CmdRun     Upload, build, and run the project on the Arduino. Add optional flag $ArgLogs or $ArgMonitor to view the Python logs or Sketch logs/Serial monitor respectively.
 $CmdStop    Stop the project on the Arduino.
 $CmdStatus  Show the status of the project on the Arduino.
 $CmdLogs    Show the python logs of the running application on the Arduino.
 $CmdMonitor Show the sketch/serial logs of the running application on the Arduino.
-$CmdClean   TBD.
+$CmdClear   Delete the config file in the out folder, and delete SSH keys.
 $CmdCli     Invoke arduino-app-cli on the Arduino. Add arduino-app-cli flags (e.g., to perform a system update, etc.).
 $CmdHelp    Show available commands.
 "@ | Write-Host
@@ -369,7 +378,7 @@ $ScriptName $CmdStop
 $ScriptName $CmdStatus
 $ScriptName $CmdLogs
 $ScriptName $CmdMonitor
-$ScriptName $CmdClean
+$ScriptName $CmdClear
 $ScriptName $CmdCli [optional arduino-app-cli flags]
 $ScriptName $CmdHelp
 "@ | Write-Host
@@ -420,15 +429,7 @@ switch ($args[0]) {
   $CmdStatus  { Show-Status }
   $CmdLogs    { Show-Logs }
   $CmdMonitor { Show-Monitor }
-  $CmdClean   {
-    Remove-Item $ConfigFile -ErrorAction SilentlyContinue
-
-    $answer = Read-Host "Delete SSH key pair (y/n)"
-
-    if ($answer -eq "y") {
-      Remove-Item "$DefaultKey*" -Force -ErrorAction SilentlyContinue
-    }
-  }
+  $CmdClear   { Clear-Setup }
   $CmdCli    { Invoke-AppCli -HostCommand $args[1..($args.Count - 1)] }
   $CmdHelp   { Show-Help }
   default    {
