@@ -209,12 +209,10 @@ external\mt-arduino-app-cli-scripts\setup-build-windows.ps1 -logs
 external\mt-arduino-app-cli-scripts\setup-build-windows.ps1 -monitor
 ```
 
-**Clear the setup.**
-
-TBD
+**Delete the config file (from the projects out folder) and SSH keys (from %HOMEPATH%\.ssh).**
 
 ``` shell
-external\mt-arduino-app-cli-scripts\setup-build-windows.ps1 -clean
+external\mt-arduino-app-cli-scripts\setup-build-windows.ps1 -clear
 ```
 
 **Invoke arduino-app-cli.**
