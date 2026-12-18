@@ -77,8 +77,32 @@ CMD_HELP="-help"
 
 # Functions.
 
+start_setup() {
+# TBD
+#  mkdir -p "$HOME/.ssh"
+#
+#  if [[ ! -f "$DEFAULT_KEY" ]]; then
+#    ssh-keygen \
+#      -t ed25519 \
+#      -N "" \
+#      -f "$DEFAULT_KEY"
+#  fi
+
+#  ssh-copy-id \
+#    -i "${DEFAULT_KEY}.pub" \
+#    "$2@$3"
+
+#  mkdir -p "$CONFIG_DIR"
+
+#  cat > "$CONFIG_FILE" <<EOF
+#  USERNAME=$2
+#  HOST=$3
+#  KEY=$DEFAULT_KEY
+#  EOF
+}
+
 get_config() {
-  if [ ! -f "$CONFIG_FILE" ]; then
+  if [[ ! -f "$CONFIG_FILE" ]]; then
     echo
     echo -e "${ERROR_COLOUR}Error: Setup has not been run.${RESET_COLOUR}"
     echo
@@ -128,7 +152,7 @@ send_project() {
 #      src/ \
 #      "${USERNAME}@${HOST}:$REMOTE_SKETCH/"
 
-#  if [ -f src/src.ino ]; then
+#  if [[ -f "src/src.ino" ]]; then
 #      scp \
 #          -i "$KEY" \
 #          src/src.ino \
@@ -162,112 +186,143 @@ stop_app() {
   echo
 }
 
-show_help()
-{
-    echo
-    echo "Commands:"
-    echo "  -setup <user> <host>"
-    echo "  -deploy"
-    echo "  -start"
-    echo "  -stop"
-    echo "  -run [--logs|--monitor]"
-    echo "  -status"
-    echo "  -logs"
-    echo "  -monitor"
-    echo "  -clean"
+show_status() {
+  update_host_app_dirs
+  #invoke_app_cli "app list"
+  #invoke_app_cli "app ps"
+  invoke_app_cli "app details $HOST_PROJECT_DIR"
+  echo
 }
+
+show_logs() {
+  update_host_app_dirs
+  invoke_app_cli "app logs --follow $HOST_PROJECT_DIR"
+  echo
+}
+
+show_monitor() {
+  update_host_app_dirs
+  invoke_app_cli "monitor"
+  echo
+}
+
+clear_setup() {
+  rm -f "$CONFIG_FILE"
+  read -p "Delete SSH key pair (y/n): " answer
+  if [[ "$answer" = "y" ]]; then
+    rm -f "$DefaultKey"*
+  fi
+}
+
+show_help() {
+  echo -e \
+  "${HEADING_COLOUR}...Help...${RESET_COLOUR}
+
+  ${SUB_HEADING_COLOUR}Available commands are:${RESET_COLOUR}
+  $CMD_SETUP   Setup SSH connection to the Arduino using an SSH key. Add mandatory inputs: $INPUT_USERNAME $INPUT_HOST.
+  $CMD_BUILD   Upload and build the project on the Arduino. Add optional release label input, e.g., v1.0.0. The build is exported to this projects build folder.
+  $CMD_RUN     Upload, build, and run the project on the Arduino. Add optional flag $ARG_LOGS or $ARG_MONITOR to view the Python logs or Sketch logs/Serial monitor respectively.
+  $CMD_STOP    Stop the project on the Arduino.
+  $CMD_STATUS  Show the status of the project on the Arduino.
+  $CMD_LOGS    Show the python logs of the running application on the Arduino.
+  $CMD_MONITOR Show the sketch/serial logs of the running application on the Arduino.
+  $CMD_CLEAR   Delete the config file in the out folder, and delete SSH keys.
+  $CMD_CLI     Invoke arduino-app-cli on the Arduino. Add arduino-app-cli flags (e.g., to perform a system update, etc.).
+  $CMD_HELP    Show available commands.
+
+  ${SUB_HEADING_COLOUR}Usage:${RESET_COLOUR}
+  $SCRIPT_NAME <command>
+  $SCRIPT_NAME $CMD_SETUP $INPUT_USERNAME $INPUT_HOST
+  $SCRIPT_NAME $CMD_BUILD [optional release label]
+  $SCRIPT_NAME $CMD_RUN [optional flag: $ARG_LOGS or $ARG_MONITOR]
+  $SCRIPT_NAME $CMD_STOP
+  $SCRIPT_NAME $CMD_STATUS
+  $SCRIPT_NAME $CMD_LOGS
+  $SCRIPT_NAME $CMD_MONITOR
+  $SCRIPT_NAME $CMD_CLEAR
+  $SCRIPT_NAME $CMD_CLI [optional arduino-app-cli flags]
+  $SCRIPT_NAME $CMD_HELP
+
+  ${SUB_HEADING_COLOUR}Examples:${RESET_COLOUR}
+  $SCRIPT_NAME $CMD_SETUP arduino 192.168.0.1
+  $SCRIPT_NAME $CMD_BUILD
+  $SCRIPT_NAME $CMD_BUILD v1.0.0-rc1
+  $SCRIPT_NAME $CMD_RUN
+  $SCRIPT_NAME $CMD_RUN $ARG_LOGS
+  $SCRIPT_NAME $CMD_RUN $ARG_MONITOR
+  $SCRIPT_NAME $CMD_CLI app list
+  $SCRIPT_NAME $CMD_CLI app ps
+  $SCRIPT_NAME $CMD_CLI system update
+  "
+}
+
+# Script.
 
 case "$1" in
 
-"-setup")
+"$CMD_SETUP")
+  start_setup "$2" "$3"
+  ;;
 
-    mkdir -p "$HOME/.ssh"
+"$CMD_BUILD")
+  if [[ "$#" -gt 1 ]]; then
+    label="$2"
+  else
+    label=""
+  fi
 
-    if [ ! -f "$DEFAULT_KEY" ]; then
-        ssh-keygen \
-            -t ed25519 \
-            -N "" \
-            -f "$DEFAULT_KEY"
+  send_project false "$label"
+  ;;
+
+"$CMD_RUN")
+  if [[ "$#" -gt 1 ]]; then
+    if [[ "$2" == "$ArgLogs" ]]; then
+      start_run "true" "false"
+    elif [[ "$2" == "$ArgMonitor" ]]; then
+      start_run "false" "true"
     fi
+  else
+    start_run "false" "false"
+  fi
 
-    ssh-copy-id \
-        -i "${DEFAULT_KEY}.pub" \
-        "$2@$3"
+  ;;
 
-    mkdir -p "$CONFIG_DIR"
+"$CMD_STOP")
+  stop_app
+  ;;
 
-    cat > "$CONFIG_FILE" <<EOF
-USERNAME=$2
-HOST=$3
-KEY=$DEFAULT_KEY
-EOF
-;;
+"$CMD_STATUS")
+  show_status
+  ;;
 
-"-deploy")
+"$CMD_LOGS")
+  show_logs
+  ;;
 
-    deploy_project
-;;
+"$CMD_MONITOR")
+  show_monitor
+  ;;
 
-"-start")
+"$CMD_CLEAR")
+  clear_setup
+  ;;
 
-    start_app
-;;
+"$CMD_CLI")
+  invoke_app_cli "${@:2}"
+  ;;
 
-"-stop")
-
-    stop_app
-;;
-
-"-run")
-
-    deploy_project
-    start_app
-
-    if [ "$2" = "--logs" ]; then
-        run_remote \
-            "arduino-app-cli app logs ~/ArduinoApps/$PROJECT_NAME"
-    fi
-
-    if [ "$2" = "--monitor" ]; then
-        run_remote \
-            "arduino-app-cli monitor ~/ArduinoApps/$PROJECT_NAME"
-    fi
-;;
-
-"-status")
-
-    run_remote \
-        "arduino-app-cli app list"
-;;
-
-"-logs")
-
-    run_remote \
-        "arduino-app-cli app logs ~/ArduinoApps/$PROJECT_NAME"
-;;
-
-"-monitor")
-
-    run_remote \
-        "arduino-app-cli monitor ~/ArduinoApps/$PROJECT_NAME"
-;;
-
-"-clean")
-
-    rm -f "$CONFIG_FILE"
-
-    read -p "Delete SSH keys (y/n): " answer
-
-    if [ "$answer" = "y" ]; then
-        rm -f "$DEFAULT_KEY"
-        rm -f "${DEFAULT_KEY}.pub"
-    fi
-;;
+"$CMD_HELP")
+  show_help
+  ;;
 
 *)
-
+  echo -e "${ERROR_COLOUR}Error: Invalid command.${RESET_COLOUR}"
+  echo
   show_help
-
-;;
+  exit 1
+  ;;
 
 esac
+
+echo -e "${HEADING_COLOUR}...End...${RESET_COLOUR}"
+echo
