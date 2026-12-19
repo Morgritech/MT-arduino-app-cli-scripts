@@ -15,6 +15,7 @@ if (-not $Principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 # Check the script is being run from the project root directory (contains the python folder).
 if (-not (Test-Path "python")) {
   Write-Error "This script must be run from the project root directory."
+  Write-Host ""
   exit 1
 }
 
@@ -306,7 +307,7 @@ function Start-Run {
     [switch]$ShowMonitor
   )
 
-  Send-Project -UploadOnly true
+  Send-Project -UploadOnly true # Upload only, no build.
   Start-App
 
   if ($ShowLog) {
@@ -401,8 +402,8 @@ $ScriptName $CmdCli system update
 # Script.
 
 switch ($args[0]) {
-  $CmdSetup  { Start-Setup $args[1] $args[2] }
-  $CmdBuild  {
+  $CmdSetup { Start-Setup $args[1] $args[2] }
+  $CmdBuild {
     if ($args.Count -gt 1) {
       $Label = $args[1]
     }
@@ -412,7 +413,7 @@ switch ($args[0]) {
 
     Send-Project -ReleaseLabel $Label
   }
-  $CmdRun    {
+  $CmdRun {
     if ($args.Count -gt 1) {
       if ($args[1] -eq $ArgLogs) {
         Start-Run -ShowLog true
@@ -425,14 +426,14 @@ switch ($args[0]) {
       Start-Run
     }
   }
-  $CmdStop    { Stop-App }
-  $CmdStatus  { Show-Status }
-  $CmdLogs    { Show-Logs }
+  $CmdStop { Stop-App }
+  $CmdStatus { Show-Status }
+  $CmdLogs { Show-Logs }
   $CmdMonitor { Show-Monitor }
-  $CmdClear   { Clear-Setup }
-  $CmdCli     { Invoke-AppCli -HostCommand $args[1..($args.Count - 1)] }
-  $CmdHelp    { Show-Help }
-  default     {
+  $CmdClear { Clear-Setup }
+  $CmdCli { Invoke-AppCli -HostCommand $args[1..($args.Count - 1)] }
+  $CmdHelp { Show-Help }
+  default {
     Write-Host "Error: Invalid command." -ForegroundColor $ErrorColour
     Write-Host ""
     Show-Help

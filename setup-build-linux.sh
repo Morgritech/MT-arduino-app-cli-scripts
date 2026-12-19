@@ -13,8 +13,9 @@ echo
 #fi
 
 # Check the script is being run from the project root directory (contains the python folder).
-if [ ! -d "python" ]; then
+if [[ ! -d "python" ]]; then
   echo "This script must be run from the project root directory." >&2
+  echo
   exit 1
 fi
 
@@ -103,7 +104,6 @@ start_setup() {
 
 get_config() {
   if [[ ! -f "$CONFIG_FILE" ]]; then
-    echo
     echo -e "${ERROR_COLOUR}Error: Setup has not been run.${RESET_COLOUR}"
     echo
     show_help
@@ -131,8 +131,8 @@ invoke_app_cli() {
 }
 
 send_project() {
-  local upload_only=${1:-false}
-  local release_label=${2:-""}
+  local upload_only="${1:-false}"
+  local release_label="${2:-}"
 
   # TBD
 #  get_config
@@ -167,15 +167,15 @@ start_app() {
 }
 
 start_run() {
-  local show_log=${1:-false}
-  local show_monitor=${2:-false}
+  local show_log="${1:-false}"
+  local show_monitor="${2:-false}"
 
-  send_project true
+  send_project "true" # Upload only, no build.
   start_app
 
-  if $show_log; then
+  if [[ "$show_log" == "true" ]]; then
     show_logs
-  elif $show_monitor; then
+  elif [[ "$show_monitor" == "true" ]]; then
     show_monitor
   fi
 }
@@ -259,69 +259,40 @@ show_help() {
 # Script.
 
 case "$1" in
-
-"$CMD_SETUP")
-  start_setup "$2" "$3"
-  ;;
-
-"$CMD_BUILD")
-  if [[ "$#" -gt 1 ]]; then
-    label="$2"
-  else
-    label=""
-  fi
-
-  send_project false "$label"
-  ;;
-
-"$CMD_RUN")
-  if [[ "$#" -gt 1 ]]; then
-    if [[ "$2" == "$ArgLogs" ]]; then
-      start_run "true" "false"
-    elif [[ "$2" == "$ArgMonitor" ]]; then
-      start_run "false" "true"
+  "$CMD_SETUP") start_setup "$2" "$3" ;;
+  "$CMD_BUILD")
+    if [[ "$#" -gt 1 ]]; then
+      label="$2"
+    else
+      label=""
     fi
-  else
-    start_run "false" "false"
-  fi
 
-  ;;
-
-"$CMD_STOP")
-  stop_app
-  ;;
-
-"$CMD_STATUS")
-  show_status
-  ;;
-
-"$CMD_LOGS")
-  show_logs
-  ;;
-
-"$CMD_MONITOR")
-  show_monitor
-  ;;
-
-"$CMD_CLEAR")
-  clear_setup
-  ;;
-
-"$CMD_CLI")
-  invoke_app_cli "${@:2}"
-  ;;
-
-"$CMD_HELP")
-  show_help
-  ;;
-
-*)
-  echo -e "${ERROR_COLOUR}Error: Invalid command.${RESET_COLOUR}"
-  echo
-  show_help
-  exit 1
-  ;;
-
+    send_project "false" "$label"
+    ;;
+  "$CMD_RUN")
+    if [[ "$#" -gt 1 ]]; then
+      if [[ "$2" == "$ArgLogs" ]]; then
+        start_run "true" "false"
+      elif [[ "$2" == "$ArgMonitor" ]]; then
+        start_run "false" "true"
+      fi
+    else
+      start_run "false" "false"
+    fi
+    ;;
+  "$CMD_STOP") stop_app ;;
+  "$CMD_STATUS") show_status ;;
+  "$CMD_LOGS") show_logs ;;
+  "$CMD_MONITOR") show_monitor ;;
+  "$CMD_CLEAR") clear_setup ;;
+  "$CMD_CLI") invoke_app_cli "${@:2}" ;;
+  "$CMD_HELP") show_help ;;
+  *)
+    echo -e "${ERROR_COLOUR}Error: Invalid command.${RESET_COLOUR}"
+    echo
+    show_help
+    exit 1
+    ;;
 esac
 
 echo -e "${HEADING_COLOUR}...End...${RESET_COLOUR}"
