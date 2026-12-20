@@ -79,27 +79,56 @@ CMD_HELP="-help"
 # Functions.
 
 start_setup() {
-# TBD
-#  mkdir -p "$HOME/.ssh"
-#
-#  if [[ ! -f "$DEFAULT_KEY" ]]; then
-#    ssh-keygen \
-#      -t ed25519 \
-#      -N "" \
-#      -f "$DEFAULT_KEY"
-#  fi
+  local username="${1-}"
+  local host_id="${2-}"
 
-#  ssh-copy-id \
-#    -i "${DEFAULT_KEY}.pub" \
-#    "$2@$3"
+  if [[ -z "$username" || -z "$host_id" ]]; then
+    echo -e "${ERROR_COLOUR}Error: Missing mandatory inputs.${RESET_COLOUR}"
+    echo
+    show_help
+    exit 1
+  fi
 
-#  mkdir -p "$CONFIG_DIR"
+  echo -e "${HEADING_COLOUR}...Setting up SSH connection to the Arduino...${RESET_COLOUR}"
+  echo
 
-#  cat > "$CONFIG_FILE" <<EOF
-#  USERNAME=$2
-#  HOST=$3
-#  KEY=$DEFAULT_KEY
-#  EOF
+  echo "...Installing SSHPass..."
+  echo
+
+  sudo apt-get --no-install-recommends install -y sshpass
+  echo
+
+  if [[ ! -f "$DEFAULT_KEY" ]]; then
+    mkdir -p "$SSH_DIR"
+
+    echo "...Generating SSH key $DEFAULT_KEY..."
+    echo
+
+    ssh-keygen -t ed25519 -N "" -f "$DEFAULT_KEY"
+    echo
+  fi
+
+  echo "...Copying SSH key to the host..."
+  echo
+
+  ssh-copy-id -i "${DEFAULT_KEY}.pub" "$username@$host_id"
+
+  if ! ssh -i "$DEFAULT_KEY" "$USERNAME@$HOST_ID" true; then
+    echo -e "${ERROR_COLOUR}Error: SSH key authentication failed.${RESET_COLOUR}"
+    echo
+    exit 1
+  fi
+
+  mkdir -p "$CONFIG_DIR"
+
+  cat > "$CONFIG_FILE" <<EOF
+USERNAME=$username
+HOST=@$host_id
+KEY=$DEFAULT_KEY
+EOF
+
+  echo -e "${SUCCESS_COLOUR}Setup successful.${RESET_COLOUR}"
+  echo
 }
 
 get_config() {
