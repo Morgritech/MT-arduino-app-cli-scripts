@@ -205,7 +205,7 @@ function Update-HostAppDirs {
 }
 
 function Invoke-AppCli {
-  param([string]$HostCommand)
+  param([string[]]$HostCommand)
 
   $Config = Get-Config
 
@@ -433,7 +433,7 @@ switch ($args[0]) {
   $CmdLogs { Show-Logs }
   $CmdMonitor { Show-Monitor }
   $CmdClear { Clear-Setup }
-  $CmdCli { Invoke-AppCli -HostCommand $args[1..($args.Count - 1)] }
+  $CmdCli { Invoke-AppCli -HostCommand @($args | Select-Object -Skip 1) }
   $CmdHelp { Show-Help }
   default {
     Write-Host "Error: Invalid command." -ForegroundColor $ErrorColour
