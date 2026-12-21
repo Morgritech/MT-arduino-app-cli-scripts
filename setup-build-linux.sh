@@ -163,30 +163,80 @@ send_project() {
   local upload_only="${1:-false}"
   local release_label="${2:-}"
 
-  # TBD
-#  get_config
+  get_config
+  update_host_app_dirs
 
-#  REMOTE_SKETCH="~/ArduinoApps/$PROJECT_NAME/sketch"
+  echo -e "${HEADING_COLOUR}...Uploading project to the Arduino...${RESET_COLOUR}"
+  echo
 
-#  ssh \
-#      -i "$KEY" \
-#      "${USERNAME}@${HOST}" \
-#      "rm -rf $REMOTE_SKETCH &&
-#        mkdir -p $REMOTE_SKETCH"
+  echo "...Creating project directories..."
+  echo
 
-#  rsync \
-#      -av \
-#      --exclude src.ino \
-#      -e "ssh -i $KEY" \
-#      src/ \
-#      "${USERNAME}@${HOST}:$REMOTE_SKETCH/"
+  ssh -i $KEY "${USERNAME}@${HOST}" \
+    "([[ ! -d "$HOST_PROJECT_DIR" ]] || (arduino-app-cli app destroy "$HOST_PROJECT_DIR" && rm -rf "$HOST_PROJECT_DIR")) && arduino-app-cli app new "$PROJECT_NAME""
 
-#  if [[ -f "src/src.ino" ]]; then
-#      scp \
-#          -i "$KEY" \
-#          src/src.ino \
-#          "${USERNAME}@${HOST}:$REMOTE_SKETCH/sketch.ino"
-#  fi
+  echo "...Copying Python files..."
+  echo
+
+  # Create array of Python files to be sent.
+  python_files=("$PYTHON_DIR"/*)
+
+  if [[ -f "$PYTHON_REQUIREMENTS" ]]; then
+    python_files+=("$PYTHON_REQUIREMENTS")
+  fi
+
+  scp -r -i "$KEY" "${python_files[@]}" "$USERNAME@$HOST:$HOST_PROJECT_PYTHON_DIR"
+  echo
+
+  echo "...Copying Sketch files..."
+  echo
+
+  sketch_files=("$SKETCH_DIR"/*)
+
+  scp -r -i "$KEY" "${sketch_files[@]}" "$USERNAME@$HOST:$HOST_PROJECT_SKETCH_DIR"
+  echo
+
+  [[ -f "$LIBRARIES_FILE" ]] || return
+
+  echo "...Adding Arduino libraries..."
+  echo
+
+  # Get all lines except blank lines (cat does this by default),
+  # Carriage return '\r' must also be removed in-case file was created in Windows.
+  libraries="$(cat "$LIBRARIES_FILE" | tr -d '\r')"
+
+  ssh -i "$KEY" "$USERNAME@$HOST" \
+    "arduino-cli profile lib add $libraries --sketch-path '$HOST_PROJECT_SKETCH_DIR'"
+  echo
+
+  [[ "$upload_only" == "true" ]] && return
+
+  echo "...Building the project..."
+  echo
+
+  board="$(grep -m 1 '[^[:space:]]' "$BOARDS_FILE" | tr -d '\r')"
+
+  build_args="app build $HOST_PROJECT_DIR --overwrite --output $HOST_APP_DIR"
+  host_project_build_archive=""
+
+  if [[ -n "$RELEASE_LABEL" ]]; then
+      build_args+=" --release-label $RELEASE_LABEL"
+      sanitised_label="${RELEASE_LABEL//./-}"
+      host_project_build_archive="$HOST_PROJECT_DIR-$sanitised_label-$board.ard"
+  else
+      host_project_build_archive="$HOST_PROJECT_DIR-$board.ard"
+  fi
+
+  invoke_app_cli "$build_args"
+  echo
+
+  echo "...Downloading build archive..."
+  echo
+
+  mkdir -p "$BUILD_DIR"
+
+  scp -i "$KEY" "$USERNAME@$HOST:$HOST_PROJECT_BUILD_ARCHIVE" "$BUILD_DIR"  
+  echo
 }
 
 start_app() {
