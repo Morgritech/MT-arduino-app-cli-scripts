@@ -237,7 +237,9 @@ function Send-Project {
   # Create array of Python files to be sent.
   $PythonFiles = @(Join-Path $PythonDir "*")
 
-  if (Test-Path $PythonRequirements -PathType Leaf) { $PythonFiles += $PythonRequirements }
+  if (Test-Path $PythonRequirements -PathType Leaf) {
+    $PythonFiles += $PythonRequirements
+  }
 
   & scp -r -i $Config.KEY $PythonFiles "$($Config.USERNAME)@$($Config.HOST):$HostProjectPythonDir"
   Write-Host ""
@@ -252,6 +254,9 @@ function Send-Project {
 
   if (-not (Test-Path $LibrariesFile -PathType Leaf)) { return }
 
+  Write-Host "...Adding Arduino libraries..."
+  Write-Host ""
+
   # Get all lines except blank lines.
   $Libraries = Get-Content $LibrariesFile | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
 
@@ -264,7 +269,7 @@ function Send-Project {
 
   if ($UploadOnly) { return }
 
-  Write-Host "...Building project..."
+  Write-Host "...Building the project..."
   Write-Host ""
 
   $Board = Get-Content $BoardsFile | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }  | Select-Object -First 1
@@ -281,15 +286,12 @@ function Send-Project {
   }
   
   Invoke-AppCli $BuildArgs
-
   Write-Host ""
 
-  Write-Host "...Exporting Build archive..."
+  Write-Host "...Downloading Build archive..."
   Write-Host ""
 
-  if (-not (Test-Path $BuildDir -PathType Container)) {
-    New-Item -ItemType Directory -Path $BuildDir | Out-Null
-  }
+  New-Item -ItemType Directory -Path $BuildDir | Out-Null
 
   & scp -i $Config.KEY "$($Config.USERNAME)@$($Config.HOST):$HostProjectBuildArchive" $BuildDir
   Write-Host ""
