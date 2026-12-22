@@ -127,7 +127,7 @@ HOST=@$host_id
 KEY=$DEFAULT_KEY
 EOF
 
-  echo -e "${SUCCESS_COLOUR}Setup successful.${RESET_COLOUR}"
+  echo -e "${SUCCESS_COLOUR}...Setup successful...${RESET_COLOUR}"
   echo
 }
 
@@ -291,6 +291,8 @@ clear_setup() {
   if [[ "$answer" = "y" ]]; then
     rm -f "$DefaultKey"*
   fi
+
+  echo
 }
 
 show_help() {
