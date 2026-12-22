@@ -113,7 +113,7 @@ start_setup() {
 
   ssh-copy-id -i "${DEFAULT_KEY}.pub" "$username@$host_id"
 
-  if ! ssh -i "$DEFAULT_KEY" "$USERNAME@$HOST_ID" true; then
+  if ! ssh -i "$DEFAULT_KEY" "$username@$host_id" true; then
     echo -e "${ERROR_COLOUR}Error: SSH key authentication failed.${RESET_COLOUR}"
     echo
     exit 1
@@ -123,7 +123,7 @@ start_setup() {
 
   cat > "$CONFIG_FILE" <<EOF
 USERNAME=$username
-HOST=@$host_id
+HOST=$host_id
 KEY=$DEFAULT_KEY
 EOF
 
