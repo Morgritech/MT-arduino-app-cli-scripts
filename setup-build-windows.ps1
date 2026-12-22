@@ -305,14 +305,14 @@ function Start-App {
 
 function Start-Run {
   param(
-    [switch]$ShowLog,
+    [switch]$ShowLogs,
     [switch]$ShowMonitor
   )
 
   Send-Project -UploadOnly true # Upload only, no build.
   Start-App
 
-  if ($ShowLog) {
+  if ($ShowLogs) {
     Show-Logs
   }
   elseif ($ShowMonitor) {
@@ -420,7 +420,7 @@ switch ($args[0]) {
   $CmdRun {
     if ($args.Count -gt 1) {
       if ($args[1] -eq $ArgLogs) {
-        Start-Run -ShowLog true
+        Start-Run -ShowLogs true
       }
       elseif ($args[1] -eq $ArgMonitor) {
         Start-Run -ShowMonitor true
