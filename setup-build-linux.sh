@@ -92,12 +92,6 @@ start_setup() {
   echo -e "${HEADING_COLOUR}...Setting up SSH connection to the Arduino...${RESET_COLOUR}"
   echo
 
-  echo "...Installing SSHPass..."
-  echo
-
-  sudo apt-get --no-install-recommends install -y sshpass
-  echo
-
   if [[ ! -f "$DEFAULT_KEY" ]]; then
     mkdir -p "$SSH_DIR"
 
