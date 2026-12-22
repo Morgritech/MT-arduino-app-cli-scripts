@@ -220,9 +220,9 @@ send_project() {
   build_args="app build $HOST_PROJECT_DIR --overwrite --output $HOST_APP_DIR"
   host_project_build_archive=""
 
-  if [[ -n "$RELEASE_LABEL" ]]; then
-      build_args+=" --release-label $RELEASE_LABEL"
-      sanitised_label="${RELEASE_LABEL//./-}"
+  if [[ -n "$release_label" ]]; then
+      build_args+=" --release-label $release_label"
+      sanitised_label="${release_label//./-}"
       host_project_build_archive="$HOST_PROJECT_DIR-$sanitised_label-$board.ard"
   else
       host_project_build_archive="$HOST_PROJECT_DIR-$board.ard"
@@ -247,13 +247,13 @@ start_app() {
 }
 
 start_run() {
-  local show_log="${1:-false}"
+  local show_logs="${1:-false}"
   local show_monitor="${2:-false}"
 
   send_project "true" # Upload only, no build.
   start_app
 
-  if [[ "$show_log" == "true" ]]; then
+  if [[ "$show_logs" == "true" ]]; then
     show_logs
   elif [[ "$show_monitor" == "true" ]]; then
     show_monitor
