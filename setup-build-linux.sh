@@ -168,6 +168,7 @@ send_project() {
 
   ssh -i $KEY "${USERNAME}@${HOST}" \
     "([[ ! -d "$HOST_PROJECT_DIR" ]] || (arduino-app-cli app destroy "$HOST_PROJECT_DIR" && rm -rf "$HOST_PROJECT_DIR")) && arduino-app-cli app new "$PROJECT_NAME""
+  echo
 
   echo "...Copying Python files..."
   echo
@@ -195,12 +196,18 @@ send_project() {
   echo "...Adding Arduino libraries..."
   echo
 
-  # Get all lines except blank lines (cat does this by default),
-  # Carriage return '\r' must also be removed in-case file was created in Windows.
-  libraries="$(cat "$LIBRARIES_FILE" | tr -d '\r')"
+  # Get all lines except blank lines, removing Windows carriage returns.
+  mapfile -t libraries < <(tr -d '\r' < "$LIBRARIES_FILE" | grep -v '^[[:space:]]*$')
+
+  # Escape each library name so it remains a single argument remotely.
+  lib_args=()
+  for library in "${libraries[@]}"; do
+      printf -v quoted '%q' "$library"
+      lib_args+=("$quoted")
+  done
 
   ssh -i "$KEY" "$USERNAME@$HOST" \
-    "arduino-cli profile lib add $libraries --sketch-path '$HOST_PROJECT_SKETCH_DIR'"
+    "arduino-cli profile lib add ${lib_args[*]} --sketch-path '$HOST_PROJECT_SKETCH_DIR'"
   echo
 
   [[ "$upload_only" == "true" ]] && return
@@ -229,7 +236,7 @@ send_project() {
 
   mkdir -p "$BUILD_DIR"
 
-  scp -i "$KEY" "$USERNAME@$HOST:$HOST_PROJECT_BUILD_ARCHIVE" "$BUILD_DIR"  
+  scp -i "$KEY" "$USERNAME@$HOST:$host_project_build_archive" "$BUILD_DIR"  
   echo
 }
 
