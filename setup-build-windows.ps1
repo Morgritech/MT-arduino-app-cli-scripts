@@ -161,7 +161,7 @@ HOST=$HostId
 KEY=$DefaultKey
 "@
 
-    Write-Host "Setup successful." -ForegroundColor $SuccessColour
+    Write-Host "...Setup successful..." -ForegroundColor $SuccessColour
     Write-Host ""
   }
   catch {
@@ -291,7 +291,7 @@ function Send-Project {
   Write-Host "...Downloading Build archive..."
   Write-Host ""
 
-  New-Item -ItemType Directory -Path $BuildDir | Out-Null
+  New-Item -ItemType Directory -Path $BuildDir -Force | Out-Null
 
   & scp -i $Config.KEY "$($Config.USERNAME)@$($Config.HOST):$HostProjectBuildArchive" $BuildDir
   Write-Host ""
@@ -352,6 +352,8 @@ function Clear-Setup {
   if ($answer -eq "y") {
     Remove-Item "$DefaultKey*" -Force -ErrorAction SilentlyContinue
   }
+
+  Write-Host ""
 }
 
 function Show-Help {
