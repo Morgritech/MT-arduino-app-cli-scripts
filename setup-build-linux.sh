@@ -353,9 +353,9 @@ case "$1" in
     ;;
   "$CMD_RUN")
     if [[ "$#" -gt 1 ]]; then
-      if [[ "$2" == "$ArgLogs" ]]; then
+      if [[ "$2" == "$ARG_LOGS" ]]; then
         start_run "true" "false"
-      elif [[ "$2" == "$ArgMonitor" ]]; then
+      elif [[ "$2" == "$ARG_MONITOR" ]]; then
         start_run "false" "true"
       fi
     else
